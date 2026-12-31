@@ -103,7 +103,8 @@
   function walk() { // hop one space at a time towards the real position
     clearTimeout(hop);
     if (!V || !V.teams.length) return placePawns();
-    if (shown.length !== V.teams.length || calm) { shown = V.teams.map(t => t.pos); return placePawns(); }
+    const reset = V.round <= 1 && V.teams.every(t => t.pos === 0); // new game: put every piece back at once
+    if (shown.length !== V.teams.length || calm || reset) { shown = V.teams.map(t => t.pos); return placePawns(); }
     const d = V.teams.map((t, i) => t.pos - shown[i]);
     let i = d.findIndex(x => x > 0); if (i < 0) i = d.findIndex(x => x < 0);
     if (i >= 0) { shown[i] += Math.sign(d[i]); placePawns(); hop = setTimeout(walk, 260); } else placePawns();
@@ -157,9 +158,9 @@
   function bindPen(c) {
     let on = false, buf = [], timer = null;
     const pt = e => { const r = c.getBoundingClientRect(); return [+((e.clientX - r.left) / r.width).toFixed(4), +((e.clientY - r.top) / r.height).toFixed(4)].map(n => Math.max(0, Math.min(1, n))); };
-    const flush = () => { timer = null; if (buf.length) { const p = buf; buf = []; sendInk({ op: 'm', p }); } };
+    const flush = () => { timer = null; while (buf.length) sendInk({ op: 'm', p: buf.splice(0, 300) }); };
     c.onpointerdown = e => { e.preventDefault(); flush(); on = true; try { c.setPointerCapture(e.pointerId); } catch (x) { /* fine */ } sendInk({ op: 'b', p: pt(e) }); };
-    c.onpointermove = e => { if (!on) return; for (const q of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e])) buf.push(...pt(q)); if (!timer) timer = setTimeout(flush, 40); };
+    c.onpointermove = e => { if (!on) return; for (const q of (e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e])) buf.push(...pt(q)); if (buf.length > 300) { clearTimeout(timer); flush(); } else if (!timer) timer = setTimeout(flush, 40); };
     c.onpointerup = c.onpointercancel = () => { on = false; clearTimeout(timer); flush(); };
   }
 
@@ -185,8 +186,8 @@
     if (cam) cam.getTracks().forEach(t => t.stop());
     calls.forEach(c => c.close()); calls.clear(); cam = null;
   }
-  function onCall(c) {
-    if (!V || !V.players.some(p => p.peer === c.peer)) return c.close();
+  function onCall(c) { // answering sends nothing back, and attach() only shows the current performer
+    if (role !== 'host' && role !== 'guest') return c.close();
     c.on('stream', s => { remote = { peer: c.peer, s }; attach(); });
     c.answer();
   }
@@ -196,7 +197,10 @@
     const s = V.perf === me ? cam : remote && p && remote.peer === p.peer ? remote.s : null;
     if (s && v.srcObject !== s) {
       v.srcObject = s; v.muted = V.perf === me;
-      const play = v.play(); if (play) play.catch(() => { const b = $('#hear'); if (b && v.srcObject === s) b.hidden = false; });
+      const play = v.play(); if (play) play.catch(() => { // the browser blocked sound: show the picture and offer a button
+        if (v.srcObject !== s) return;
+        v.muted = true; v.play().catch(() => {}); const b = $('#hear'); if (b) b.hidden = false;
+      });
     }
     v.hidden = !(s && s.getVideoTracks().length);
     const ph = $('#ph'); if (ph) ph.hidden = !v.hidden;
@@ -239,19 +243,20 @@
       E.join(S, me, myName, PREFIX + code);
     }
     net('Opening room…');
-    peer = new Peer(PREFIX + code, PEER);
-    peer.on('open', () => { tries = 0; net('Room ' + code); history.replaceState(null, '', '#' + code); sync(); });
-    peer.on('call', onCall);
-    peer.on('connection', conn => {
+    let opened = false;
+    const pr = peer = new Peer(PREFIX + code, PEER);
+    pr.on('open', () => { opened = true; tries = 0; net('Room ' + code); history.replaceState(null, '', '#' + code); sync(); });
+    pr.on('call', onCall);
+    pr.on('connection', conn => {
       let id = null;
       conn.on('data', m => {
-        if (!m || typeof m !== 'object') return;
+        if (role !== 'host' || peer !== pr || !m || typeof m !== 'object') return;
         conn.seen = Date.now();
         if (m.t === 'hello' && typeof m.token === 'string') {
           id = Object.hasOwn(tokens, m.token) && E.byId(S, tokens[m.token]) ? tokens[m.token] : rid(8);
           if (!E.join(S, id, m.name, conn.peer)) { conn.send({ t: 'full' }); id = null; return; }
           tokens[m.token] = id;
-          const prev = conns.get(id); conns.set(id, conn); if (prev && prev !== conn) prev.close();
+          const prev = conns.get(id); conns.set(id, conn); if (prev && prev !== conn) bye(prev, 'moved');
           if (strokes.length) conn.send({ t: 'strokes', s: strokes });
           return sync();
         }
@@ -260,20 +265,25 @@
         else if (m.t === 'ink' && S.phase === 'perform' && S.perf === id && modeOf() === 'draw') { if (applyInk(m.o)) cast(m, id); }
         else if (m.t === 'bye') { E.act(S, me, { k: 'kick', id }); conns.delete(id); sync(); }
       });
-      const drop = () => { if (id && conns.get(id) === conn) { conns.delete(id); const p = E.byId(S, id); if (p) { p.on = false; sync(); } } };
+      const drop = () => { if (role === 'host' && peer === pr && id && conns.get(id) === conn) { conns.delete(id); const p = E.byId(S, id); if (p) { p.on = false; sync(); } } };
       conn.on('close', drop); conn.drop = drop;
     });
-    peer.on('disconnected', () => { if (!leaving) setTimeout(() => { if (peer && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 1500); });
-    peer.on('error', e => {
+    pr.on('disconnected', () => again(pr));
+    pr.on('error', e => {
+      if (role !== 'host' || peer !== pr) return;
+      if (opened) saved = { S, tokens, me }; // never lose a room that was already open
       if (e.type === 'unavailable-id') {
-        peer.destroy();
+        pr.destroy();
+        if (saved && tries >= 12) return net('Room ' + code + ' is already open in another tab.');
         if (saved && tries++ < 12) { net('Reopening room ' + code + '…'); return setTimeout(() => { if (role === 'host') host(code, saved); }, 3000); }
         if (!saved) return host(rid(5));
       }
       if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) net('Can’t reach the room server. Retrying…');
-      if (e.type === 'network' && peer.destroyed) setTimeout(() => { if (role === 'host') host(code, S ? { S, tokens, me } : null); }, 3000);
+      setTimeout(() => { if (role === 'host' && peer === pr && pr.destroyed) host(code, { S, tokens, me }); }, 3000);
     });
   }
+  const again = pr => { if (!leaving) setTimeout(() => { if (peer === pr && !pr.destroyed && pr.disconnected) pr.reconnect(); }, 1500); };
+  const bye = (c, t) => { if (c.open) c.send({ t }); setTimeout(() => c.close(), 500); };
 
   function guest(c) {
     role = 'guest'; code = c; leaving = false; V = null; tries = 0;
@@ -285,11 +295,12 @@
   function dial() {
     if (role !== 'guest') return;
     if (!peer || peer.destroyed) {
-      peer = new Peer(PEER);
-      peer.on('open', connect);
-      peer.on('call', onCall);
-      peer.on('disconnected', () => { if (!leaving) setTimeout(() => { if (peer && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 1500); });
-      peer.on('error', e => {
+      const pr = peer = new Peer(PEER);
+      pr.on('open', connect);
+      pr.on('call', onCall);
+      pr.on('disconnected', () => again(pr));
+      pr.on('error', e => {
+        if (role !== 'guest' || peer !== pr) return;
         if (e.type === 'peer-unavailable') {
           clearTimeout(slowT); noRoom();
         } else if (e.type !== 'webrtc') { net('Can’t reach the room server. Retrying…'); retry(); }
@@ -308,13 +319,16 @@
     if (!l) return retry();
     clearTimeout(slowT);
     const slow = slowT = setTimeout(() => { if (!l.open && link === l) { l.close(); net('Still connecting…'); noRoom(); } }, 12000);
-    l.on('open', () => { clearTimeout(slow); l.seen = Date.now(); l.send({ t: 'hello', token, name: myName }); });
+    l.on('open', () => { clearTimeout(slow); if (link !== l) return l.close(); l.seen = Date.now(); l.send({ t: 'hello', token, name: myName }); });
     l.on('data', m => {
+      if (link !== l || role !== 'guest') return; // late message after leaving
       l.seen = Date.now();
       if (m.t === 'view') { me = m.me; net('Room ' + code); tries = 0; take(m.v); }
       else if (m.t === 'ink') applyInk(m.o);
       else if (m.t === 'strokes') { strokes = m.s; paint(); }
       else if (m.t === 'full') { leave(true); toast('That room already has 16 players.'); }
+      else if (m.t === 'out') { leave(true); toast('The host removed you from the room.'); }
+      else if (m.t === 'moved') { leave(true); toast('You opened this room in another tab.'); }
       else if (m.t === 'closed') { leave(true); toast('The host closed the room.'); }
     });
     l.on('close', () => { clearTimeout(slow); if (link === l && !leaving && role === 'guest') { net('Connection lost. Reconnecting…'); retry(); } });
@@ -328,7 +342,7 @@
   function leave(quiet) {
     leaving = true; closeCam(); clearTimeout(retryT); clearTimeout(slowT); clearTimeout(hop);
     if (role === 'guest' && link && link.open && !quiet) link.send({ t: 'bye' });
-    if (role === 'host') cast({ t: 'closed' });
+    if (role === 'host') { cast({ t: 'closed' }); conns = new Map(); }
     const p = peer; if (p) setTimeout(() => p.destroy(), 300);
     if (role !== 'local') { store(sessionStorage, 'mg-host', null); store(sessionStorage, 'mg-guest', null); }
     role = 'home'; S = V = peer = link = null; shown = []; key = ''; localSetup = null; strokes = []; remote = null;
@@ -421,7 +435,7 @@
     let main = '';
     if (md === 'draw') main = `<div class="screen"><canvas id="ink" class="${p ? 'pen' : ''}" aria-label="Drawing"></canvas></div>`;
     else if (V.local) main = `<div class="screen"><div class="ph">${sym(V.term)}<p>${m.rule}</p></div></div>`;
-    else main = `<div class="screen"><video id="cam" playsinline autoplay hidden></video><div class="ph" id="ph">${sym(V.term)}<p id="phm">${V.settings.cam ? (p ? (cam ? 'Starting your camera…' : 'Your camera is off.') : `Waiting for ${esc(perfName())}’s camera or clues…`) : p ? 'Perform on your video call.' : `Watch ${esc(perfName())} on your video call.`}</p><button class="btn small" id="hear" data-do="hear" hidden>Turn on sound</button></div></div>`;
+    else main = `<div class="screen"><video id="cam" playsinline autoplay hidden></video><div class="ph" id="ph">${sym(V.term)}<p id="phm">${V.settings.cam ? (p ? (cam ? 'Starting your camera…' : 'Your camera is off.') : `Waiting for ${esc(perfName())}’s camera or clues…`) : p ? 'Perform on your video call.' : `Watch ${esc(perfName())} on your video call.`}</p>${p && V.settings.cam ? `<button class="btn small" data-do="cam">Turn on ${md === 'act' ? 'camera' : 'camera and mic'}</button>` : ''}</div><button class="btn small" id="hear" data-do="hear" hidden>Turn on sound</button></div>`;
     const secret = V.local ? `<button class="btn alt small" data-do="peek" id="peek">Performer: show the term</button>`
       : V.card ? `<div class="secret">${p ? '' : '<small>Don’t give it away</small>'}${esc(V.card.terms[V.term].text)}</div>` : '';
     const ts = V.teams.map((t, i) => i).filter(i => !(V.three && i === V.turn));
@@ -549,7 +563,8 @@
     },
     peek(b) { const on = b.dataset.on; b.dataset.on = on ? '' : '1'; b.textContent = on ? 'Performer: show the term' : V.card.terms[V.term].text + ' (tap to hide)'; },
     undo() { sendInk({ op: 'u' }); }, wipe() { sendInk({ op: 'c' }); },
-    hear() { const v = $('#cam'); if (v) v.play(); $('#hear').hidden = true; },
+    hear() { const v = $('#cam'); if (v) { v.muted = false; v.play(); } $('#hear').hidden = true; },
+    async cam(b) { b.disabled = true; const r = V.round; await openCam(modeOf()); b.disabled = false; if (!V || V.round !== r || V.phase !== 'perform') return closeCam(); callAll(); attach(); },
     async copy() {
       const u = location.origin + location.pathname + '#' + code;
       try { await navigator.clipboard.writeText(u); toast('Link copied.'); } catch (e) { prompt('Copy this link', u); }
@@ -564,7 +579,10 @@
 
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-do],[data-act]'); if (!b || b.disabled) return;
-    if (b.dataset.do) DO[b.dataset.do](b); else send(JSON.parse(b.dataset.act));
+    if (b.dataset.do) return DO[b.dataset.do](b);
+    const a = JSON.parse(b.dataset.act);
+    if (a.k === 'kick' && conns.get(a.id)) { bye(conns.get(a.id), 'out'); conns.delete(a.id); }
+    send(a);
   });
   document.addEventListener('change', e => {
     const t = e.target;
@@ -590,8 +608,10 @@
   $('#bSound').onclick = () => { sound = !sound; store(localStorage, 'mg-sound', sound); lab(); }; lab();
   $('#bLeave').onclick = () => { if (role === 'local' || confirm(role === 'host' ? 'Close the room for everyone?' : 'Leave this room?')) leave(); };
   $('#modeKey').innerHTML = ['draw', 'explain', 'act'].map((m, i) => `<li><span class="pair">${sym(i * 2)}${sym(i * 2 + 1)}</span><span><b>${MODE[m].verb}.</b> ${MODE[m].rule}</span></li>`).join('');
-  const awake = () => { if (role !== 'home' && navigator.wakeLock && document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => {}); };
-  document.addEventListener('visibilitychange', awake); document.addEventListener('click', awake, { once: false });
+  let lock = null;
+  const awake = async () => { if (role === 'home' || !navigator.wakeLock || document.visibilityState !== 'visible' || (lock && !lock.released)) return; try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* not allowed */ } };
+  document.addEventListener('visibilitychange', awake); document.addEventListener('click', awake);
+  addEventListener('hashchange', () => { if (role === 'home' && !localSetup) { key = ''; render(); } });
   new ResizeObserver(() => { drawRing(); paint(); }).observe($('#board'));
 
   // ---------- start: go back into a running game after a reload

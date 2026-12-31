@@ -145,11 +145,13 @@
   }
   // A typed clue may not contain the term, a part of it, or a derived form.
   function leaks(clue, term) {
-    const c = norm(clue), sq = c.replace(/ /g, '');
+    const c = norm(clue), ws = c.split(' '), whole = norm(term).replace(/ /g, '');
+    // the whole term spelled over several words, such as "light house"
+    if (whole.length > 3 && ws.some((_, i) => i < ws.length - 1 && ws.slice(i).some((w, j) => ws.slice(i, i + j + 1).join('') === whole))) return true;
     const small = ['of', 'in', 'on', 'and', 'with', 'out', 'at', 'is', 'than', 'you', 'can', 'it', 'by', 'for'];
     return norm(term).split(' ').filter(w => w.length > 1 && !small.includes(w)).some(w => {
       const root = w.length > 5 ? w.slice(0, Math.max(4, w.length - 3)) : w;
-      return w.length > 3 ? sq.includes(root) : c.split(' ').includes(w);
+      return w.length > 3 ? ws.some(x => x.includes(root)) : ws.includes(w);
     });
   }
 
@@ -176,7 +178,7 @@
       case 'kick':
         if (!host || a.id === S.host) return false;
         S.players = S.players.filter(q => q.id !== a.id);
-        if (S.phase !== 'lobby' && S.perf === a.id) nextTurn(S);
+        if (['pick', 'study', 'perform'].includes(S.phase) && S.perf === a.id) nextTurn(S);
         return true;
       case 'start': {
         if (S.phase !== 'lobby' || !host) return false;
@@ -196,7 +198,7 @@
         { const c = colorAt(S.teams[S.turn].pos); if (c != null) choose(S, c); }
         return true;
       case 'choose':
-        if (S.phase !== 'study' || !perf || S.term != null || !COLORS[a.i]) return false;
+        if (S.phase !== 'study' || !perf || S.term != null || !Number.isInteger(a.i) || !COLORS[a.i]) return false;
         choose(S, a.i); return true;
       case 'begin':
         if (S.phase !== 'study' || !perf || S.term == null) return false;

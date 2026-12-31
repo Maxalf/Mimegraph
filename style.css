@@ -7,7 +7,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;scrollbar-gutter:stable;background:var(--table)}
 body{margin:0;min-height:100dvh;background:var(--table);color:var(--ink);font:500 17px/1.45 Familjen,system-ui,sans-serif;display:flex;flex-direction:column}
 h1,h2,h3,.disp{font-family:Bagel,system-ui,sans-serif;font-weight:400;line-height:1.08;margin:0;text-wrap:balance}
 p{margin:0}
@@ -99,6 +99,7 @@ button.term:hover{background:var(--mid)}
 .screen canvas.pen{cursor:crosshair;touch-action:none}
 .screen video{object-fit:cover;background:var(--ink)}
 .screen .ph{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:12px;padding:16px;background:var(--paper)}
+.screen #hear{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:1}
 .ph .sym{width:84px;height:84px;border-radius:18px}
 .feed{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-width:720px;min-height:32px}
 .feed li{background:#fff;border:1.5px solid var(--line);border-radius:8px;padding:2px 10px;overflow-wrap:anywhere;font-size:16px}
