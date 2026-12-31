@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mimeograph: draw it, say it, act it</title>
+<meta name="description" content="A free party game for 3 to 16 players. Draw, explain or mime the term before the sand runs out. Play online or on one device.">
+<meta name="theme-color" content="#2E1F7A">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232E1F7A'/%3E%3Ccircle cx='11' cy='12' r='6' fill='%23FFD21F'/%3E%3Ccircle cx='21' cy='12' r='6' fill='%2335D0BA'/%3E%3Ccircle cx='16' cy='21' r='6' fill='%23FF6FA8'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="bar">
+  <strong class="brand">Mimeograph</strong>
+  <span id="net" role="status"></span>
+  <nav>
+    <button class="flat" id="bRules">Rules</button>
+    <button class="flat" id="bSound" aria-pressed="true">Sound on</button>
+    <button class="flat" id="bLeave" hidden>Leave</button>
+  </nav>
+</header>
+<main id="table">
+  <section id="board" aria-label="Game board">
+    <svg id="ring" aria-hidden="true"></svg>
+    <div id="pawns" aria-hidden="true"></div>
+    <div id="stage"></div>
+  </section>
+  <aside id="side" aria-label="Teams"></aside>
+</main>
+<div id="toast" role="status"></div>
+
+<dialog id="rules" aria-labelledby="rulesT">
+  <form method="dialog"><button class="btn small">Close</button></form>
+  <h2 id="rulesT">Rules</h2>
+  <p class="lead">Get your team to guess the term on your card before the sand runs out. The first piece to reach the finish wins.</p>
+
+  <h3>The board</h3>
+  <p>The track has 48 spaces between the start and the finish. A space tells you two things. Its colour points to one of the six terms on your card. Its symbol tells you how to perform that term.</p>
+  <ul class="modes" id="modeKey"></ul>
+
+  <h3>The cards</h3>
+  <p>There are three decks: 3 is easy, 4 is medium and 5 is tricky. The number is also how many spaces you move if your team guesses right. A term printed in <b class="red">red</b> starts an open round.</p>
+
+  <h3>Your turn</h3>
+  <ol>
+    <li>Teams take turns, and the performer changes each time a team plays.</li>
+    <li>The performer picks a deck and takes the top card, without showing teammates.</li>
+    <li>The term is the one that matches the colour under your piece. From the start space you may pick any of the six.</li>
+    <li>Take about 10 seconds to think. The other teams then see the card, so they can check that you play fair.</li>
+    <li>Turn the timer and perform. If your team guesses in time, move forward by the card's number. If not, stay where you are.</li>
+  </ol>
+
+  <h3>Open round</h3>
+  <p>Nobody else sees the card, and everyone may guess. The number on the card doesn't count.</p>
+  <ul>
+    <li>Your own team guesses it: move 6 spaces.</li>
+    <li>Another team guesses it: they move 4 and you move 2.</li>
+  </ul>
+
+  <h3>Bumping</h3>
+  <p>If you land on a space where another team is standing, their piece goes back one space. That only happens on a move forward. A piece that was sent back doesn't bump anyone, so two pieces can share a space. In an open round, the two teams that move don't bump each other.</p>
+
+  <h3>Fouls</h3>
+  <p>If the performer breaks a rule of their symbol, the turn ends and the piece stays put. Any rival can call a foul.</p>
+
+  <h3>Winning</h3>
+  <p>You don't need an exact number. Reaching or passing the finish wins.</p>
+
+  <h3>Three players</h3>
+  <p>Everyone plays alone with their own piece, and every round is open. When someone guesses right, both the guesser and the performer move by the card's number. There is no bumping.</p>
+
+  <h3>Before you begin</h3>
+  <ul>
+    <li>Agree on how exact a guess must be. Online, typed guesses are checked for you: “relaxed” forgives a small typo or a plural, “exact” doesn't.</li>
+    <li>For a shorter or longer game, raise or lower all card numbers by 1 or 2.</li>
+    <li>For a term with several words, you can show one part at a time. Tell your team which part you are on: say it, hold up fingers, or split the drawing with a line.</li>
+  </ul>
+
+  <h3>Calls made for this version</h3>
+  <p>The printed rules leave a few cases open. Here, an open round that nobody guesses moves no one. If two pieces reach the finish in the same turn, they share the win. The host can correct any ruling after a turn.</p>
+</dialog>
+
+<script src="peerjs.min.js"></script>
+<script src="words.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
